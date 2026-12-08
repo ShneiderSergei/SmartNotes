@@ -24,7 +24,8 @@ std::string JoinTags(const std::vector<std::string>& iTags) {
 }
 }
 
-ConsoleUI::ConsoleUI(NoteService& ioService) : _service(ioService) {}
+ConsoleUI::ConsoleUI(NoteService& ioService, std::istream& ioInput, std::ostream& ioOutput)
+    : _service(ioService), _input(ioInput), _output(ioOutput) {}
 
 void ConsoleUI::ConfigureConsole() {
 #ifdef _WIN32
@@ -34,18 +35,18 @@ void ConsoleUI::ConfigureConsole() {
 }
 
 std::string ConsoleUI::ReadLine(const std::string& iPrompt) const {
-    std::cout << iPrompt << std::flush;
+    _output << iPrompt << std::flush;
     std::string line;
 #ifdef _WIN32
     const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
     DWORD mode = 0;
-    if (GetConsoleMode(input, &mode)) {
+    if (&_input == &std::cin && GetConsoleMode(input, &mode)) {
         std::wstring wideLine;
         while (true) {
             wchar_t buffer[256];
             DWORD count = 0;
             if (!ReadConsoleW(input, buffer, 256, &count, nullptr)) {
-                std::cin.setstate(std::ios::badbit);
+                _input.setstate(std::ios::badbit);
                 throw std::runtime_error("Ошибка чтения консоли Windows.");
             }
             if (count == 0 || (wideLine.empty() && buffer[0] == 0x1A)) throw InputEnded{};
@@ -69,8 +70,8 @@ std::string ConsoleUI::ReadLine(const std::string& iPrompt) const {
         return line;
     }
 #endif
-    if (!std::getline(std::cin, line)) {
-        if (std::cin.eof()) throw InputEnded{};
+    if (!std::getline(_input, line)) {
+        if (_input.eof()) throw InputEnded{};
         throw std::runtime_error("Ошибка чтения ввода.");
     }
     if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -91,9 +92,9 @@ NoteId ConsoleUI::ReadId() const {
 }
 
 std::string ConsoleUI::ReadContent(const std::string* iCurrent) const {
-    std::cout << "Содержимое (несколько строк; отдельная строка /конец завершает ввод).\n";
+    _output << "Содержимое (несколько строк; отдельная строка /конец завершает ввод).\n";
     if (iCurrent) {
-        std::cout << "Пустая первая строка — оставить текст; /конец сразу — очистить текст.\n";
+        _output << "Пустая первая строка — оставить текст; /конец сразу — очистить текст.\n";
     }
     std::string content;
     bool first = true;
@@ -128,17 +129,17 @@ void ConsoleUI::AddNote() {
     data.category = ReadLine("Категория (пусто — Без категории): ");
     data.tags = ParseTags(ReadLine("Теги через запятую (можно оставить пустыми): "));
     const auto id = _service.AddNote(data);
-    std::cout << "Заметка создана. ID: " << id << ".\n";
+    _output << "Заметка создана. ID: " << id << ".\n";
 }
 
 void ConsoleUI::ShowList(const std::vector<Note>& iNotes) const {
     if (iNotes.empty()) {
-        std::cout << "Заметок нет.\n";
+        _output << "Заметок нет.\n";
         return;
     }
-    std::cout << "Количество заметок: " << iNotes.size() << "\n";
+    _output << "Количество заметок: " << iNotes.size() << "\n";
     for (const auto& note : iNotes) {
-        std::cout << "[" << note.id << "] " << note.title << "\n"
+        _output << "[" << note.id << "] " << note.title << "\n"
                   << "  Категория: " << note.category << "; теги: " << JoinTags(note.tags) << "\n"
                   << "  Создана: " << note.createdAt << "; изменена: " << note.updatedAt << "\n";
     }
@@ -146,7 +147,7 @@ void ConsoleUI::ShowList(const std::vector<Note>& iNotes) const {
 
 void ConsoleUI::ShowNote() const {
     const auto& note = _service.GetNote(ReadId());
-    std::cout << "\nID: " << note.id << "\nЗаголовок: " << note.title
+    _output << "\nID: " << note.id << "\nЗаголовок: " << note.title
               << "\nКатегория: " << note.category << "\nТеги: " << JoinTags(note.tags)
               << "\nСоздана: " << note.createdAt << "\nИзменена: " << note.updatedAt
               << "\nСодержимое:\n" << note.content << "\n";
@@ -154,7 +155,7 @@ void ConsoleUI::ShowNote() const {
 
 void ConsoleUI::EditNote() {
     const Note note = _service.GetNote(ReadId());
-    std::cout << "Редактирование «" << note.title << "». Пустое поле — без изменений.\n";
+    _output << "Редактирование «" << note.title << "». Пустое поле — без изменений.\n";
     NoteData data{note.title, note.content, note.category, note.tags};
     const auto title = ReadLine("Новый заголовок: ");
     if (!title.empty()) data.title = title;
@@ -164,7 +165,7 @@ void ConsoleUI::EditNote() {
     const auto tags = ReadLine("Новые теги через запятую (- — удалить все теги): ");
     if (!tags.empty()) data.tags = tags == "-" ? std::vector<std::string>{} : ParseTags(tags);
     _service.UpdateNote(note.id, data);
-    std::cout << "Изменения сохранены.\n";
+    _output << "Изменения сохранены.\n";
 }
 
 void ConsoleUI::DeleteNote() {
@@ -173,36 +174,36 @@ void ConsoleUI::DeleteNote() {
     TextProcessor processor;
     const auto answer = processor.NormalizeLabel(ReadLine("Удалить «" + note.title + "»? Введите да: "));
     if (answer != "да") {
-        std::cout << "Удаление отменено.\n";
+        _output << "Удаление отменено.\n";
         return;
     }
     _service.DeleteNote(id);
-    std::cout << "Заметка удалена.\n";
+    _output << "Заметка удалена.\n";
 }
 
 void ConsoleUI::ShowResults(const std::vector<SearchResult>& iResults) const {
     if (iResults.empty()) {
-        std::cout << "Подходящих заметок не найдено.\n";
+        _output << "Подходящих заметок не найдено.\n";
         return;
     }
-    std::cout << "Найдено заметок: " << iResults.size() << "\n";
-    const auto flags = std::cout.flags();
-    const auto precision = std::cout.precision();
+    _output << "Найдено заметок: " << iResults.size() << "\n";
+    const auto flags = _output.flags();
+    const auto precision = _output.precision();
     for (const auto& result : iResults) {
         const auto& note = _service.GetNote(result.noteId);
-        std::cout << "[" << note.id << "] " << note.title << " | сходство: "
+        _output << "[" << note.id << "] " << note.title << " | сходство: "
                   << std::fixed << std::setprecision(6) << result.score
                   << " | категория: " << note.category << "\n";
     }
-    std::cout.flags(flags);
-    std::cout.precision(precision);
+    _output.flags(flags);
+    _output.precision(precision);
 }
 
 void ConsoleUI::SearchNotes() const {
     const auto query = ReadLine("Поисковый запрос: ");
     TextProcessor processor;
     if (processor.Tokenize(query).empty()) {
-        std::cout << "Введите хотя бы одно слово или число для поиска.\n";
+        _output << "Введите хотя бы одно слово или число для поиска.\n";
         return;
     }
     ShowResults(_service.SearchNotes(query));
@@ -222,13 +223,13 @@ void ConsoleUI::FilterNotes() const {
 
 void ConsoleUI::Run() {
     while (true) {
-        std::cout << "\n========== SMART NOTES ==========\n\n"
+        _output << "\n========== SMART NOTES ==========\n\n"
                      "1. Создать заметку\n2. Показать все заметки\n3. Просмотреть заметку\n"
                      "4. Редактировать заметку\n5. Удалить заметку\n6. Интеллектуальный поиск\n"
                      "7. Найти похожие заметки\n8. Фильтрация заметок\n0. Выход\n\n";
         try {
             const auto choice = TextProcessor::Trim(ReadLine("Выберите действие: "));
-            if (choice == "0") { std::cout << "Работа завершена.\n"; return; }
+            if (choice == "0") { _output << "Работа завершена.\n"; return; }
             if (choice == "1") AddNote();
             else if (choice == "2") ShowList(_service.GetNotes());
             else if (choice == "3") ShowNote();
@@ -237,14 +238,14 @@ void ConsoleUI::Run() {
             else if (choice == "6") SearchNotes();
             else if (choice == "7") FindSimilarNotes();
             else if (choice == "8") FilterNotes();
-            else std::cout << "Неверный пункт меню. Введите число от 0 до 8.\n";
+            else _output << "Неверный пункт меню. Введите число от 0 до 8.\n";
         } catch (const InputEnded&) {
-            std::cout << "\nВвод завершён. Незавершённое действие отменено.\n";
+            _output << "\nВвод завершён. Незавершённое действие отменено.\n";
             return;
         } catch (const std::runtime_error& iError) {
-            std::cout << "Ошибка: " << iError.what() << "\n";
-            if (!std::cin) {
-                std::cout << "Ввод недоступен. Работа завершена.\n";
+            _output << "Ошибка: " << iError.what() << "\n";
+            if (!_input) {
+                _output << "Ввод недоступен. Работа завершена.\n";
                 return;
             }
         }

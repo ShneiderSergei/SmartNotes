@@ -1,4 +1,4 @@
-﻿param([int]$Jobs = 4, [ValidatePattern('^[D-Zd-z]$')][string]$Drive = 'Z')
+﻿param([int]$Jobs = 4, [ValidatePattern('^[D-Zd-z]$')][string]$Drive = 'Z', [switch]$Test)
 $ErrorActionPreference = 'Stop'
 
 $Drive = $Drive.ToUpperInvariant()
@@ -27,10 +27,15 @@ $buildName = if ($Drive -eq 'Z') { 'build-ascii' } else { "build-ascii-$Drive" }
 try {
     $sourcePath = "${Drive}:/"
     $buildPath = "${Drive}:/$buildName"
-    & $cmakePath -S $sourcePath -B $buildPath -G 'MinGW Makefiles' -DCMAKE_BUILD_TYPE=Release
+    & $cmakePath -S $sourcePath -B $buildPath -G 'MinGW Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
     if ($LASTEXITCODE -ne 0) { throw 'Не удалось настроить CMake.' }
     & $cmakePath --build $buildPath -j $Jobs
     if ($LASTEXITCODE -ne 0) { throw 'Не удалось собрать SmartNotes.' }
+    if ($Test) {
+        $ctestPath = Join-Path (Split-Path -Parent $cmakePath) 'ctest.exe'
+        & $ctestPath --test-dir $buildPath --output-on-failure -j $Jobs
+        if ($LASTEXITCODE -ne 0) { throw 'Не все тесты пройдены.' }
+    }
 } finally {
     if ($ownsDrive) { & subst.exe "${Drive}:" /D }
 }

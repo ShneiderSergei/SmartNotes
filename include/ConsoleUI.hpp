@@ -5,12 +5,15 @@
 
 class ConsoleUI {
 public:
-    explicit ConsoleUI(NoteService& ioService);
+    explicit ConsoleUI(NoteService& ioService, std::istream& ioInput = std::cin,
+                       std::ostream& ioOutput = std::cout);
     void Run();
     static void ConfigureConsole();
 
 private:
     NoteService& _service;
+    std::istream& _input;
+    std::ostream& _output;
     std::string ReadLine(const std::string& iPrompt) const;
     std::string ReadContent(const std::string* iCurrent = nullptr) const;
     NoteId ReadId() const;
