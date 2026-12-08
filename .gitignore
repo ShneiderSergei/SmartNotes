@@ -1,0 +1,10 @@
+/build*/
+/.tools/
+/checks/work/
+/data/*.tmp*
+/data/notes.json
+/.vs/
+/.idea/
+/.vscode/
+*.user
+*.suo
